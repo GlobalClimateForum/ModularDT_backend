@@ -207,7 +207,7 @@ class ParticipantView(View):
         participant_seat = data.get("seat", None)
         participant_interactions = data.get("interactions", 0)
         participant = Participant.objects.create(name=participant_name, seat=participant_seat, interactions=participant_interactions)
-        return HttpResponse(f"Participant '{participant_name}' created successfully.")
+        return JsonResponse({"message": f"Participant '{participant_name}' created successfully.", "id": participant.id})
 
     def patch(self, request):
         data = json.loads(request.body)
@@ -229,6 +229,16 @@ class ParticipantView(View):
 
 @method_decorator(csrf_exempt, name='dispatch')
 class ParticipantDetailView(View): 
+
+    def get(self, request, participant_id):
+        participant = Participant.objects.get(id=participant_id)
+        response_data = {
+                'id': participant.id,
+                'name': participant.name,
+                'seat': participant.seat,
+                'interactions': participant.interactions,
+            }
+        return JsonResponse(response_data, safe=False, status=200)
     
     def put(self, request, participant_id): 
         participant = Participant.objects.get(id=participant_id)
