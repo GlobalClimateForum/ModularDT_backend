@@ -669,6 +669,10 @@ class TagView(View):
             tags = slide.tag_list
             unique_tags.update(tags)
 
+        for scene in Scene.objects.all():
+            tags = scene.tag_list
+            unique_tags.update(tags)
+
         return JsonResponse({'tags': list(unique_tags)})
     
 @method_decorator(csrf_exempt, name='dispatch')
