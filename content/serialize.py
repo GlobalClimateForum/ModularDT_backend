@@ -1,3 +1,27 @@
+def thumbnail_fields(slide):
+    if not slide.thumbnail:
+        return {'thumbnail_url': None, 'thumbnail_updated_at': None}
+    return {
+        'thumbnail_url': slide.thumbnail.url,
+        'thumbnail_updated_at': slide.thumbnail_updated_at,
+    }
+    
+def serialize_slide(slide, sections=None, **extra):
+    if sections is None:
+        sections = slide.sections.all()
+    return {
+        'id': slide.id,
+        'name': slide.name,
+        'created_at': slide.created_at,
+        'updated_at': slide.updated_at,
+        'width': slide.width,
+        'height': slide.height,
+        'tags': slide.tag_list,
+        'sections': [serialize_section(s) for s in sections],
+        **thumbnail_fields(slide),
+        **extra,
+    }
+
 def serialize_section(section):
     """Turn a SlideSection into the dict the frontend expects, including its parameters."""
     pset = section.parameter_sets.first()

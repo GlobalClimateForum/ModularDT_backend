@@ -1,4 +1,9 @@
 from django.db import models
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
+
+import os
+import uuid
 
 # Content models: the hierarchical content system of the application.
 # Structure:
@@ -88,6 +93,10 @@ class SlideInScenePosition(models.Model):
 
 
 # -- 5. Slide --
+def slide_thumbnail_path(instance, filename): 
+    file_extension = os.path.splitext(filename)[1]  or '.webp'
+    return f"slides/thumbnails/slide_{instance.id}_{uuid.uuid4().hex[:8]}{file_extension}"
+
 
 class Slide(models.Model):
     name = models.CharField(max_length=255)
@@ -96,6 +105,8 @@ class Slide(models.Model):
     width = models.IntegerField(default=1920)
     height = models.IntegerField(default=1080)
     tags = models.TextField(blank=True)
+    thumbnail = models.ImageField(upload_to=slide_thumbnail_path, null=True, blank=True)
+    thumbnail_updated_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = 'core_slide'
@@ -109,6 +120,11 @@ class Slide(models.Model):
             return []
         return [tag.strip() for tag in self.tags.split(',') if tag.strip()]
 
+# Deletes the local thumbnail file when a Slide is deleted
+@receiver(post_delete, sender=Slide)
+def delete_slide_thumbnail(sender, instance, **kwargs):
+    if instance.thumbnail:
+        instance.thumbnail.delete(save=False)
 
 # -- 6. SlideSection --
 

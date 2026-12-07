@@ -1,5 +1,5 @@
 from django.shortcuts import render
-from .serialize import serialize_section, serialize_parameters, serialize_parameters_json
+from .serialize import serialize_slide, serialize_section, serialize_parameters, serialize_parameters_json
 from django.shortcuts import render
 from django.http import HttpResponse
 from django.views import View
@@ -280,18 +280,8 @@ def serialize_scene(scene):
 
     slide_list = []
     for line in scene.slideinsceneposition_set.all():
-        slide = line.slide
-        slide_list.append({
-            "id": slide.id,
-            "name": slide.name,
-            "created_at": slide.created_at,
-            "updated_at": slide.updated_at,
-            "width": slide.width,
-            "height": slide.height,
-            "tags": slide.tag_list,
-            "sections": [serialize_section(s) for s in slide.sections.all()],
-            "position": line.position,
-        })
+        slide = serialize_slide(line.slide, position=line.position)
+        slide_list.append(slide)
 
     return {
         "id": scene.id,
@@ -467,18 +457,7 @@ class SlideView(View):
             'sections__parameter_sets__parameters'
         ).all()
         
-        result = []
-        for slide in slides_queryset: 
-            result.append({
-                'id': slide.id,
-                'name': slide.name,
-                'created_at': slide.created_at,
-                'updated_at': slide.updated_at,
-                'width': slide.width,
-                'height': slide.height,
-                'tags': slide.tag_list, 
-                'sections': [serialize_section(s) for s in slide.sections.all()]
-            })
+        result =[serialize_slide(s) for s in slides_queryset]
     
         return JsonResponse(result, safe=False, status=200)
     
@@ -532,20 +511,8 @@ class SlideView(View):
                 if parameters_bulk:
                     Parameter.objects.bulk_create(parameters_bulk)
 
-                return JsonResponse({
-                    'message': f'Slide "{slide.name}" created successfully.',
-                    'id': slide.id,
-                    'slide': {
-                        'id': slide.id,
-                        'name': slide.name,
-                        'created_at': slide.created_at,
-                        'updated_at': slide.updated_at,
-                        'width': slide.width,
-                        'height': slide.height,
-                        'tags': slide.tag_list,
-                        'sections': [serialize_section(s) for s in section_objects],
-                    }
-}, status=201)
+                result = serialize_slide(slide, sections=section_objects)
+                return JsonResponse({'slide': result}, status=201) 
 
         except json.JSONDecodeError:
             return JsonResponse({'error': 'Invalid JSON'}, status=400)
@@ -558,17 +525,8 @@ class SlideDetailView(View):
             slide = Slide.objects.prefetch_related(
                 'sections__parameter_sets__parameters'
             ).get(id=slide_id)
-            response_data = {
-                'id': slide.id,
-                'name': slide.name,
-                'created_at': slide.created_at,
-                'updated_at': slide.updated_at,
-                'tags': slide.tag_list,
-                'width': slide.width,
-                'height': slide.height,
-                'sections': [serialize_section(s) for s in slide.sections.all()],
-            }
-            return JsonResponse(response_data)
+            response_data = serialize_slide(slide)
+            return JsonResponse(response_data, status=200)
         except Slide.DoesNotExist:
             return JsonResponse({'error': 'Slide not found', 'status': 'error'}, status=404)
 
@@ -637,16 +595,8 @@ class SlideDetailView(View):
             # 3. Reload so the response shows what's actually stored
             sections = SlideSection.objects.filter(slide=slide).prefetch_related('parameter_sets__parameters')
 
-            return JsonResponse({'slide': {
-                'id': slide.id,
-                'name': slide.name,
-                'created_at': slide.created_at,
-                'updated_at': slide.updated_at,
-                'width': slide.width,
-                'height': slide.height,
-                'tags': slide.tag_list,
-                'sections': [serialize_section(s) for s in sections],
-            }}, status=200)
+            result = serialize_slide(slide, sections=sections)
+            return JsonResponse({'slide': result}, status=200) 
 
         except ValidationError as e:
             return JsonResponse({'error': e.message_dict, 'status': 'error'}, status=400)
@@ -736,16 +686,8 @@ class InteractiveSlidesView(View):
             sections__mode='interactive'
         ).distinct().prefetch_related('sections__parameter_sets__parameters')
 
-        return JsonResponse([{
-            'id': slide.id,
-            'name': slide.name,
-            'created_at': slide.created_at,
-            'updated_at': slide.updated_at,
-            'tags': slide.tag_list,
-            'width': slide.width,
-            'height': slide.height,
-            'sections': [serialize_section(s) for s in slide.sections.all()],
-        } for slide in interactive_slides], safe=False)
+        result = [serialize_slide(slide) for slide in interactive_slides]
+        return JsonResponse(result, safe=False)
         
 # -- 4. Slide Sections --
 
@@ -803,17 +745,9 @@ class InteractivePanelsView(View):
     def get(self, request):
         
         interactive_panels = ipanel_slides()
+        result = [serialize_slide(slide) for slide in interactive_panels]
         
-        return JsonResponse([{
-            'id': slide.id,
-            'name': slide.name,
-            'created_at': slide.created_at,
-            'updated_at': slide.updated_at,
-            'tags': slide.tag_list,
-            'width': slide.width,
-            'height': slide.height,
-            'sections': [serialize_section(s) for s in slide.sections.all()]
-        } for slide in interactive_panels], safe=False)
+        return JsonResponse(result, safe=False)
         
 class InteractivePanelsDetailView(View): 
     
@@ -1137,22 +1071,8 @@ class SlideshowView(View):
 
             slide_list = []
             for line in slideshow.slideinslideshowposition_set.all():
-                slide = line.slide  # Das eigentliche A-Objekt
-            
-                # Sections vom verknüpften A-Objekt holen
-                section_list = [serialize_section(s) for s in slide.sections.all()]
-            
-                slide_list.append({
-                    "id": slide.id,
-                    "name": slide.name,
-                    "created_at": slide.created_at,
-                    "updated_at": slide.updated_at,
-                    "width": slide.width,
-                    "height": slide.height,
-                    "tags": slide.tag_list,  
-                    "sections": section_list,
-                    "position": line.position 
-                })
+                slide = serialize_slide(line.slide, position=line.position)
+                slide_list.append(slide)
 
             slideshow_list.append({
                 "id": slideshow.id,
