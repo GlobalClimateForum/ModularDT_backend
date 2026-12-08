@@ -901,8 +901,8 @@ class GlobalParametersView(View):
         with transaction.atomic():
             global_parameter = GlobalParameter.objects.create(name=data["name"], description=global_parameter_description, ptype=data["ptype"], pvalues=global_parameter_pvalues, connect_all=data["connect_all"], active=data["active"], current_value=data["current_value"])
             global_parameter.connected_slide_parameters.set(global_parameter_connected_slide_parameters)
-        
-        return HttpResponse(f"GlobalParameter '{data["name"]}' created successfully.")
+
+        return JsonResponse({"message": f"GlobalParameter '{global_parameter.name}' created successfully.", "id": global_parameter.id})
 
     def delete(self, request):
         GlobalParameter.objects.all().delete()
