@@ -16,6 +16,8 @@ import os
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+BACKEND_URL = 'http://localhost:8000'
+
 MEDIA_URL = '/local/'
 MEDIA_ROOT = BASE_DIR / 'local'
 

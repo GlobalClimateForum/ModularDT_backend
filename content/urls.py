@@ -12,6 +12,7 @@ urlpatterns = [
     path('slides/<int:slide_id>/sections', views.SlideSectionView.as_view(), name='slide-sections'),
     path('slides/filename/<str:name>/', views.SlideFilenameView.as_view(), name='slide-filename'),
     path('slides/filename/<int:slide_id>/<str:name>/', views.SlideFilenameView.as_view(), name='slide-filename-update'),
+    path('slides/<int:slide_id>/thumbnail/', views.SlideThumbnailDetailView.as_view()),
 
     # Scenes
     path('scenes/', views.SceneView.as_view(), name='scenes'),

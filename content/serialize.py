@@ -1,8 +1,10 @@
+from django.conf import settings
+
 def thumbnail_fields(slide):
     if not slide.thumbnail:
         return {'thumbnail_url': None, 'thumbnail_updated_at': None}
     return {
-        'thumbnail_url': slide.thumbnail.url,
+        'thumbnail_url': settings.BACKEND_URL + slide.thumbnail.url,
         'thumbnail_updated_at': slide.thumbnail_updated_at,
     }
     

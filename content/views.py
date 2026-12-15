@@ -1,5 +1,5 @@
 from django.shortcuts import render
-from .serialize import serialize_slide, serialize_section, serialize_parameters, serialize_parameters_json
+from .serialize import serialize_slide, serialize_section, serialize_parameters, serialize_parameters_json, thumbnail_fields
 from django.shortcuts import render
 from django.http import HttpResponse
 from django.views import View
@@ -12,12 +12,19 @@ from django.forms.models import model_to_dict
 from django.db.models import Prefetch
 from django.db import transaction
 from django.core.exceptions import ValidationError
+from django.utils.dateparse import parse_datetime
 from channels.layers import get_channel_layer
 from asgiref.sync import async_to_sync
 import json
 from dtbackend import settings
 
 from .models import *
+from PIL import Image
+
+# -- Config -- 
+MAX_THUMB_BYTES = 2 * 1024 * 1024 # Maximum thumbnail size in bytes (2 MB)
+MAX_THUMB_SIDE = 4000 # Maximum thumbnail side length in pixels (width or height)
+THUMB_FORMATS = {'WEBP': 'webp', 'PNG': 'png'} # Supported thumbnail formats
 
 # -- 0. Helper Functions --
 def build_parameters(pset, s_params):
@@ -49,6 +56,10 @@ def section_fields(section_data):
         url_pattern=section_data.get('url_pattern', ''),
         properties=section_data.get('properties', {}),
     )
+
+# JsonResponse sends milliseconds; the DB stores microseconds. Compare at ms    
+def _to_ms(dt):
+    return dt.replace(microsecond=dt.microsecond // 1000 * 1000)
 
 # -- 1. Presentation & LivePresentation --
 @method_decorator(csrf_exempt, name='dispatch')
@@ -609,6 +620,60 @@ class SlideDetailView(View):
         except Slide.DoesNotExist:
             return JsonResponse({'error': 'Slide not found', 'status': 'error'}, status=404)
         
+@method_decorator(csrf_exempt, name='dispatch')
+class SlideThumbnailDetailView(View):
+    
+    def post(self, request, slide_id): 
+        
+        try: 
+            slide = Slide.objects.get(id=slide_id)
+        except Slide.DoesNotExist:
+            return JsonResponse({'error': 'Slide not found', 'status': 'error'}, status=404)
+        
+        upload = request.FILES.get('thumbnail')
+        source = parse_datetime(request.POST.get('source_updated_at') or '')
+        
+        if upload is None or source is None:
+            return JsonResponse({'error': 'thumbnail and source_updated_at are required', 'status': 'error'}, status=400)
+        
+        # Ensure the source datetime is timezone-aware
+        if timezone.is_naive(source):
+            source = timezone.make_aware(source)
+        
+        # Check if upload size exceeds the maximum allowed size
+        if upload.size > MAX_THUMB_BYTES:
+            return JsonResponse({'error': 'Thumbnail is too large', 'status': 'error'}, status=400)
+        
+        # Check that the upload is an image
+        try: 
+            with Image.open(upload) as img: 
+                fmt, (width, height) = img.format, img.size
+                img.verify()
+        except Exception:
+            return JsonResponse({'error': 'Uploaded file is not a valid image', 'status': 'error'}, status=400)
+        
+        # Check if the image format is supported
+        if fmt not in THUMB_FORMATS or max(width, height) > MAX_THUMB_SIDE:
+            return JsonResponse({'error': 'Unsupported image format or dimensions too large', 'status': 'error'}, status=400)
+        
+        # Check if the thumnail is outdated compared to the slides last update
+        if _to_ms(source) < _to_ms(slide.updated_at):
+            return JsonResponse({'error': 'Slide changed since thumbnail capture', 'status': 'error'}, status=409)
+            
+        old_name = slide.thumbnail.name or None        
+        slide.thumbnail.save(f"thumb.{THUMB_FORMATS[fmt]}", upload, save=False)
+        slide.thumbnail_updated_at = source
+        
+        Slide.objects.filter(pk=slide.id).update(
+            thumbnail=slide.thumbnail.name,
+            thumbnail_updated_at=source,
+        )
+        
+        if old_name:
+            slide.thumbnail.storage.delete(old_name)
+            
+        return JsonResponse({'status': 'success', **thumbnail_fields(slide)})
+                  
 @method_decorator(csrf_exempt, name='dispatch')
 class TagView(View): 
     
