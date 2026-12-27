@@ -19,6 +19,7 @@ def serialize_slide(slide, sections=None, **extra):
         'width': slide.width,
         'height': slide.height,
         'tags': slide.tag_list,
+        'background': slide.background,
         'sections': [serialize_section(s) for s in sections],
         **thumbnail_fields(slide),
         **extra,

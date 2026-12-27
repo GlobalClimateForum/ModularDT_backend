@@ -105,6 +105,7 @@ class Slide(models.Model):
     width = models.IntegerField(default=1920)
     height = models.IntegerField(default=1080)
     tags = models.TextField(blank=True)
+    background = models.TextField(blank=True)
     thumbnail = models.ImageField(upload_to=slide_thumbnail_path, null=True, blank=True)
     thumbnail_updated_at = models.DateTimeField(null=True, blank=True)
 

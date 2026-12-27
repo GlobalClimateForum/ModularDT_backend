@@ -490,7 +490,8 @@ class SlideView(View):
                     name=data.get('name', 'Untitled Slide'),
                     width=data.get('width', 1920),
                     height=data.get('height', 1080),
-                    tags=', '.join(data.get('tags', []))
+                    tags=', '.join(data.get('tags', [])),
+                    background=data.get('background', ''),
                 )
 
                 # Create all section instances in bulk
@@ -564,6 +565,7 @@ class SlideDetailView(View):
         slide.name = data.get('name', slide.name)
         slide.tags = ', '.join(data.get('tags', slide.tag_list))
         slide.updated_at = timezone.now()
+        slide.background = data.get('background', slide.background)
 
         try:
             with transaction.atomic():
