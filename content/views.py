@@ -7,6 +7,7 @@ from django.utils import timezone
 from django.http import JsonResponse, StreamingHttpResponse
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
+from django.core.files.storage import default_storage
 from django.views.decorators.http import require_POST
 from django.forms.models import model_to_dict
 from django.db.models import Prefetch
@@ -17,6 +18,9 @@ from channels.layers import get_channel_layer
 from asgiref.sync import async_to_sync
 import json
 from dtbackend import settings
+from uuid import uuid4
+from datetime import timedelta
+from pathlib import PurePosixPath
 
 from .models import *
 from PIL import Image
@@ -25,6 +29,10 @@ from PIL import Image
 MAX_THUMB_BYTES = 2 * 1024 * 1024 # Maximum thumbnail size in bytes (2 MB)
 MAX_THUMB_SIDE = 4000 # Maximum thumbnail side length in pixels (width or height)
 THUMB_FORMATS = {'WEBP': 'webp', 'PNG': 'png'} # Supported thumbnail formats
+
+MAX_IMAGE_BYTES = 10 * 1024 * 1024 # Maximum image size in bytes (10 MB)
+IMAGE_FORMATS = {'JPEG': 'jpg', 'PNG': 'png', 'WEBP': 'webp'} # Supported image formats
+IMAGE_FOLDER = 'section_images' # Folder for section images in MEDIA_ROOT
 
 # -- 0. Helper Functions --
 def build_parameters(pset, s_params):
@@ -61,6 +69,19 @@ def section_fields(section_data):
 def _to_ms(dt):
     return dt.replace(microsecond=dt.microsecond // 1000 * 1000)
 
+# Clear unused Section images
+def delete_unused_images(max_age=timedelta(days=7)):
+    
+    paths = SlideSection.objects.values_list('content_path', flat=True)
+    
+    used = {p.rsplit('/', 1)[-1] for p in paths if p}
+    cutoff = timezone.now() - max_age
+
+    for filename in default_storage.listdir(IMAGE_FOLDER)[1]:
+        name = f'{IMAGE_FOLDER}/{filename}'
+        if filename not in used and default_storage.get_modified_time(name) < cutoff:
+            default_storage.delete(name)
+    
 # -- 1. Presentation & LivePresentation --
 @method_decorator(csrf_exempt, name='dispatch')
 class PresentationView(View): 
@@ -621,6 +642,24 @@ class SlideDetailView(View):
             return JsonResponse({'error': 'Slide not found', 'status': 'error'}, status=404)
         
 @method_decorator(csrf_exempt, name='dispatch')
+class SlideThumbnailView(View):
+    
+    # Gets all slide thumnails, their id, last update, and size. Excludes slides without thumbnails.
+    def get(self, request):
+        rows = Slide.objects.exclude(thumbnail='').values('id', 'thumbnail', 'thumbnail_updated_at')
+        slides = []
+        for row in rows:
+            name = row.pop('thumbnail')
+            try:
+                row['thumbnail_size'] = default_storage.size(name)
+            except OSError:  # file is missing or can't be read
+                row['thumbnail_size'] = None
+            slides.append(row)
+
+        return JsonResponse(slides, safe=False)
+
+
+@method_decorator(csrf_exempt, name='dispatch')
 class SlideThumbnailDetailView(View):
     
     def post(self, request, slide_id): 
@@ -798,6 +837,55 @@ class SlideSectionView(View):
             'section_id': section.id,
         })
         
+@method_decorator(csrf_exempt, name='dispatch')
+class SectionImageView(View):
+    
+    def get(self, request): 
+        
+        # Get all Section Images, their id, last update, and size, and wether they are used in any SlideSection. 
+        
+        rows = os.listdir(default_storage.path(IMAGE_FOLDER))
+        images = []
+        for name in rows: 
+            try:
+                size = default_storage.size(f"{IMAGE_FOLDER}/{name}")
+                last_modified = default_storage.get_modified_time(f"{IMAGE_FOLDER}/{name}")
+                is_used = SlideSection.objects.filter(content_path__icontains=name).exists()
+                images.append({
+                    'name': name,
+                    'size': size,
+                    'last_modified': last_modified,
+                    'is_used': is_used
+                })
+            except OSError:
+                continue  # Skip files that can't be accessed
+            
+        return JsonResponse(images, safe=False)  
+
+    def post(self, request):
+        
+        # Get the uploaded image file from the request
+        upload = request.FILES.get('image')
+        
+        if upload is None:
+            return JsonResponse({'error': 'image is required'}, status=400)
+        if upload.size > MAX_IMAGE_BYTES:
+            return JsonResponse({'error': 'Image is too large'}, status=400)
+
+        try:
+            with Image.open(upload) as img:
+                fmt = img.format # Get the image format (e.g., JPEG, PNG)
+                img.verify() # Verifies that the file is an image and not corrupted
+                
+        except Exception:
+            return JsonResponse({'error': 'Not a valid image'}, status=400)
+
+        if fmt not in IMAGE_FORMATS:
+            return JsonResponse({'error': 'Unsupported image format'}, status=400)
+
+        name = default_storage.save(f'section_images/{uuid4().hex}.{IMAGE_FORMATS[fmt]}', upload)
+        return JsonResponse({'path': default_storage.url(name)}, status=201)
+    
 # -- 5. Interactive Slides and Parameter ---
 
 # a small helper function to get all slides with sections of view_type 'ipanel'
